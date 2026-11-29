@@ -26,7 +26,7 @@
 
 ## Скриншоты интерфейса
 
-> *Чтобы отобразить живые скриншоты после пуша, поместите изображения в папку `docs/screenshots/`.*
+
 
 <div align="center">
   <img src="docs/screenshots/main-workspace.png" alt="Главное рабочее пространство GWD Transit" width="100%" />

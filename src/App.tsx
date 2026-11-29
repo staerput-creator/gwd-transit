@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Archive, FolderOpen, X } from "lucide-react";
+import { Titlebar } from "./components/Titlebar";
 import { EmptyState } from "./components/EmptyState";
 import { Sidebar } from "./components/Sidebar";
 import { WorkspaceToolbar } from "./components/WorkspaceToolbar";
@@ -362,106 +363,112 @@ export const App: React.FC = () => {
   const busy = activeOp !== null;
 
   return (
-    <div className="bg-subtle-grid relative flex h-screen w-screen overflow-hidden bg-[#0D0D0D] text-zinc-100">
-      {/* Ambient Emerald & Gold Radial Glows */}
-      <div className="pointer-events-none fixed -top-32 left-48 h-[420px] w-[420px] rounded-full bg-[#0A3222]/30 blur-3xl" />
-      <div className="pointer-events-none fixed -bottom-28 right-16 h-[360px] w-[360px] rounded-full bg-[#B89047]/10 blur-3xl" />
+    <div className="bg-subtle-grid relative flex h-screen w-screen flex-col overflow-hidden bg-[#0D0D0D] text-zinc-100">
+      {/* Custom Frameless Dark Titlebar */}
+      <Titlebar />
 
-      {/* Left Glass Sidebar (always visible) */}
-      <Sidebar
-        projects={projects}
-        selectedProjectId={currentProject?.id ?? ""}
-        gitStatuses={gitStatuses}
-        driveStatus={driveStatus}
-        onSelectProject={setSelectedId}
-        onRequestDeleteProject={setProjectToDelete}
-        onOpenAddModal={handleOpenAddModal}
-        onImportZip={() => void handleImportZip()}
-        onOpenDriveExplorer={() => setDriveModalOpen(true)}
-        onOpenConfig={() => void handleOpenConfig()}
-        busy={busy}
-      />
+      {/* Main Content Area below Titlebar */}
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        {/* Ambient Emerald & Gold Radial Glows */}
+        <div className="pointer-events-none fixed -top-32 left-48 h-[420px] w-[420px] rounded-full bg-[#0A3222]/30 blur-3xl" />
+        <div className="pointer-events-none fixed -bottom-28 right-16 h-[360px] w-[360px] rounded-full bg-[#B89047]/10 blur-3xl" />
 
-      {/* Right Airy Glass Workspace */}
-      <main className="relative z-10 flex min-w-0 flex-1 flex-col overflow-y-auto pb-[56px]">
-        {!loaded ? (
-          <div className="flex flex-1 items-center justify-center text-xs text-zinc-500">
-            Инициализация GWD Transit...
-          </div>
-        ) : projects.length === 0 ? (
-          <EmptyState
-            driveStatus={driveStatus}
-            onPickFolder={() => void handleEmptyStatePickFolder()}
-            onOpenDriveExplorer={() => setDriveModalOpen(true)}
-            onImportZip={() => void handleImportZip()}
-            busy={busy}
-          />
-        ) : (
-          <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4 p-6">
-            {currentProject && (
-              <WorkspaceToolbar
-                project={currentProject}
-                gitStatus={currentGitStatus}
-                gitLoading={gitLoading}
-                busy={busy}
-                activeOp={activeOp}
-                onRefreshGit={() => void refreshGitStatus(currentProject.id)}
-                onOpenDiffModal={() => void handleOpenDiff()}
-                onOpenDriveBind={() => setDriveModalOpen(true)}
-                onPush={() =>
-                  void runOperation("push", () => api.pushProject(currentProject.id))
-                }
-                onPull={() =>
-                  void runOperation("pull", () => api.pullProject(currentProject.id))
-                }
-                onDeploy={() =>
-                  void runOperation("deploy", () =>
-                    api.deployProject(currentProject.id)
-                  )
-                }
-                onOpenCommit={() => setCommitModalOpen(true)}
-                onRequestUndo={() => setConfirmKind("undo")}
-                onRequestClearIncoming={() => setConfirmKind("clear")}
-                onExportZip={() => void handleExportZip()}
-              />
-            )}
+        {/* Left Glass Sidebar (always visible) */}
+        <Sidebar
+          projects={projects}
+          selectedProjectId={currentProject?.id ?? ""}
+          gitStatuses={gitStatuses}
+          driveStatus={driveStatus}
+          onSelectProject={setSelectedId}
+          onRequestDeleteProject={setProjectToDelete}
+          onOpenAddModal={handleOpenAddModal}
+          onImportZip={() => void handleImportZip()}
+          onOpenDriveExplorer={() => setDriveModalOpen(true)}
+          onOpenConfig={() => void handleOpenConfig()}
+          busy={busy}
+        />
 
-            {/* ZIP Export Ready Glass Banner */}
-            {lastZipExport && (
-              <div className="dark-glass flex flex-wrap items-center justify-between gap-3 rounded-2xl border-[#B89047]/30 px-4 py-3 text-xs">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <Archive className="h-4 w-4 shrink-0 text-[#B89047]" />
-                  <span className="font-medium text-zinc-100 tabular-nums">
-                    ZIP готов ({lastZipExport.size_text}, {lastZipExport.file_count} файлов):
-                  </span>
-                  <span className="truncate font-mono text-[11px] text-zinc-400">
-                    {lastZipExport.output_path}
-                  </span>
+        {/* Right Airy Glass Workspace */}
+        <main className="relative z-10 flex min-w-0 flex-1 flex-col overflow-y-auto pb-[56px]">
+          {!loaded ? (
+            <div className="flex flex-1 items-center justify-center text-xs text-zinc-500">
+              Инициализация GWD Transit...
+            </div>
+          ) : projects.length === 0 ? (
+            <EmptyState
+              driveStatus={driveStatus}
+              onPickFolder={() => void handleEmptyStatePickFolder()}
+              onOpenDriveExplorer={() => setDriveModalOpen(true)}
+              onImportZip={() => void handleImportZip()}
+              busy={busy}
+            />
+          ) : (
+            <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-4 p-6">
+              {currentProject && (
+                <WorkspaceToolbar
+                  project={currentProject}
+                  gitStatus={currentGitStatus}
+                  gitLoading={gitLoading}
+                  busy={busy}
+                  activeOp={activeOp}
+                  onRefreshGit={() => void refreshGitStatus(currentProject.id)}
+                  onOpenDiffModal={() => void handleOpenDiff()}
+                  onOpenDriveBind={() => setDriveModalOpen(true)}
+                  onPush={() =>
+                    void runOperation("push", () => api.pushProject(currentProject.id))
+                  }
+                  onPull={() =>
+                    void runOperation("pull", () => api.pullProject(currentProject.id))
+                  }
+                  onDeploy={() =>
+                    void runOperation("deploy", () =>
+                      api.deployProject(currentProject.id)
+                    )
+                  }
+                  onOpenCommit={() => setCommitModalOpen(true)}
+                  onRequestUndo={() => setConfirmKind("undo")}
+                  onRequestClearIncoming={() => setConfirmKind("clear")}
+                  onExportZip={() => void handleExportZip()}
+                />
+              )}
+
+              {/* ZIP Export Ready Glass Banner */}
+              {lastZipExport && (
+                <div className="dark-glass flex flex-wrap items-center justify-between gap-3 rounded-2xl border-[#B89047]/30 px-4 py-3 text-xs">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <Archive className="h-4 w-4 shrink-0 text-[#B89047]" />
+                    <span className="font-medium text-zinc-100 tabular-nums">
+                      ZIP готов ({lastZipExport.size_text}, {lastZipExport.file_count} файлов):
+                    </span>
+                    <span className="truncate font-mono text-[11px] text-zinc-400">
+                      {lastZipExport.output_path}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleRevealZip()}
+                      className="inline-flex h-7 items-center gap-1.5 rounded-xl bg-[#0A3222] px-3 text-[11px] font-medium text-emerald-50 ring-1 ring-emerald-400/25 transition hover:bg-[#0E442E]"
+                    >
+                      <FolderOpen className="h-3.5 w-3.5 text-[#B89047]" />
+                      <span>Открыть папку</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLastZipExport(null)}
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-200"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleRevealZip()}
-                    className="inline-flex h-7 items-center gap-1.5 rounded-xl bg-[#0A3222] px-3 text-[11px] font-medium text-emerald-50 ring-1 ring-emerald-400/25 transition hover:bg-[#0E442E]"
-                  >
-                    <FolderOpen className="h-3.5 w-3.5 text-[#B89047]" />
-                    <span>Открыть папку</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLastZipExport(null)}
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-200"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-            )}
+              )}
 
-            <TelemetryCard progress={progress} />
-          </div>
-        )}
-      </main>
+              <TelemetryCard busy={busy} progress={progress} />
+            </div>
+          )}
+        </main>
+      </div>
 
       {/* Collapsible Bottom Glass Console Drawer */}
       <ConsoleLog logs={logs} onClear={() => setLogs([])} />

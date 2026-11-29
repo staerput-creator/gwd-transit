@@ -15,87 +15,139 @@ import type {
 } from "../types";
 
 export const api = {
-  getProjects: () => invoke<ProjectConfig[]>("get_projects"),
-  saveProject: (project: ProjectConfig) =>
+  // Projects & Auto-Onboarding
+  getProjects: (): Promise<ProjectConfig[]> =>
+    invoke<ProjectConfig[]>("get_projects"),
+
+  saveProject: (project: ProjectConfig): Promise<ProjectConfig[]> =>
     invoke<ProjectConfig[]>("save_project", { project }),
-  deleteProject: (projectId: string) =>
+
+  deleteProject: (projectId: string): Promise<ProjectConfig[]> =>
     invoke<ProjectConfig[]>("delete_project", { projectId }),
-  detectProjectProfile: (dirPath: string) =>
+
+  detectProjectProfile: (dirPath: string): Promise<DetectedProjectInfo> =>
     invoke<DetectedProjectInfo>("detect_project_profile", { dirPath }),
+
   prepareProjectWorkspace: (
     project: ProjectConfig,
     options: PrepareWorkspaceOptions
-  ) => invoke<string[]>("prepare_project_workspace", { project, options }),
+  ): Promise<string[]> =>
+    invoke<string[]>("prepare_project_workspace", { project, options }),
 
-  // Google Drive OAuth & Cloud Explorer
-  checkGdriveConnection: () => invoke<DriveStatus>("check_gdrive_connection"),
-  connectGdriveOauth: (remoteName = "gdrive") =>
+  // rclone Auto-Setup & Google Drive Explorer
+  checkRcloneInstalled: (): Promise<boolean> =>
+    invoke<boolean>("check_rclone_installed"),
+
+  installRclone: (): Promise<string> =>
+    invoke<string>("install_rclone"),
+
+  checkGdriveConnection: (): Promise<DriveStatus> =>
+    invoke<DriveStatus>("check_gdrive_connection"),
+
+  connectGdriveOauth: (remoteName: string): Promise<DriveStatus> =>
     invoke<DriveStatus>("connect_gdrive_oauth", { remoteName }),
-  listGdriveDirs: (remote: string, path: string) =>
+
+  listGdriveDirs: (remote: string, path: string): Promise<DriveFolder[]> =>
     invoke<DriveFolder[]>("list_gdrive_dirs", { remote, path }),
-  createGdriveDir: (remote: string, path: string, folderName: string) =>
+
+  createGdriveDir: (
+    remote: string,
+    path: string,
+    folderName: string
+  ): Promise<string> =>
     invoke<string>("create_gdrive_dir", { remote, path, folderName }),
-  bindGdriveFolder: (projectId: string, remoteBase: string) =>
+
+  bindGdriveFolder: (
+    projectId: string,
+    remoteBase: string
+  ): Promise<ProjectConfig[]> =>
     invoke<ProjectConfig[]>("bind_gdrive_folder", { projectId, remoteBase }),
 
-  openConfigFile: () => invoke<void>("open_config_file"),
-  revealInFolder: (path: string) => invoke<void>("reveal_in_folder", { path }),
+  // System & Files
+  openConfigFile: (): Promise<void> =>
+    invoke<void>("open_config_file"),
 
-  exportProjectZip: (projectId: string, outputZipPath: string) =>
-    invoke<ZipExportResult>("export_project_zip", { projectId, outputZipPath }),
-  importProjectZip: (zipPath: string, targetParentDir: string) =>
-    invoke<ProjectConfig>("import_project_zip", { zipPath, targetParentDir }),
+  revealInFolder: (path: string): Promise<void> =>
+    invoke<void>("reveal_in_folder", { path }),
 
-  getGitStatus: (projectId: string) =>
+  // ZIP Bundle Export / Import
+  exportProjectZip: (
+    projectId: string,
+    outputPath: string
+  ): Promise<ZipExportResult> =>
+    invoke<ZipExportResult>("export_project_zip", { projectId, outputPath }),
+
+  importProjectZip: (
+    zipPath: string,
+    targetParent: string
+  ): Promise<ProjectConfig> =>
+    invoke<ProjectConfig>("import_project_zip", { zipPath, targetParent }),
+
+  // Git & Sync Pipeline
+  getGitStatus: (projectId: string): Promise<GitStatusResult> =>
     invoke<GitStatusResult>("get_git_status", { projectId }),
-  getGitDiff: (projectId: string) =>
-    invoke<GitDiffResult>("get_git_diff", { projectId }),
-  gitCommit: (projectId: string, message: string) =>
-    invoke<string>("git_commit", { projectId, message }),
-  gitUndo: (projectId: string) => invoke<string>("git_undo", { projectId }),
-  pushProject: (projectId: string) => invoke<string>("push_project", { projectId }),
-  pullProject: (projectId: string) => invoke<string>("pull_project", { projectId }),
-  clearIncoming: (projectId: string) =>
-    invoke<string>("clear_incoming", { projectId }),
-  deployProject: (projectId: string) =>
-    invoke<string>("deploy_project", { projectId }),
 
-  pickDirectory: async (title = "Выберите папку проекта"): Promise<string | null> => {
+  getGitDiff: (projectId: string): Promise<GitDiffResult> =>
+    invoke<GitDiffResult>("get_git_diff", { projectId }),
+
+  gitCommit: (projectId: string, message: string): Promise<void> =>
+    invoke<void>("git_commit", { projectId, message }),
+
+  gitUndo: (projectId: string): Promise<void> =>
+    invoke<void>("git_undo", { projectId }),
+
+  pushProject: (projectId: string): Promise<void> =>
+    invoke<void>("push_project", { projectId }),
+
+  pullProject: (projectId: string): Promise<void> =>
+    invoke<void>("pull_project", { projectId }),
+
+  clearIncoming: (projectId: string): Promise<void> =>
+    invoke<void>("clear_incoming", { projectId }),
+
+  deployProject: (projectId: string): Promise<void> =>
+    invoke<void>("deploy_project", { projectId }),
+
+  // Native Dialogs
+  pickDirectory: async (title?: string): Promise<string | null> => {
     const selected = await open({
       directory: true,
       multiple: false,
       title,
     });
-    if (typeof selected === "string") return selected;
-    return null;
+    return typeof selected === "string" ? selected : null;
   },
 
   pickZipFile: async (): Promise<string | null> => {
     const selected = await open({
-      directory: false,
       multiple: false,
       title: "Выберите ZIP-архив проекта",
       filters: [{ name: "ZIP Archive", extensions: ["zip"] }],
     });
-    if (typeof selected === "string") return selected;
-    return null;
+    return typeof selected === "string" ? selected : null;
   },
 
-  saveZipFile: async (defaultFileName: string): Promise<string | null> => {
+  saveZipFile: async (defaultName: string): Promise<string | null> => {
     const selected = await save({
+      defaultPath: defaultName,
       title: "Сохранить чистый ZIP-архив проекта",
-      defaultPath: defaultFileName,
       filters: [{ name: "ZIP Archive", extensions: ["zip"] }],
     });
-    if (typeof selected === "string") return selected;
-    return null;
+    return typeof selected === "string" ? selected : null;
   },
 
+  // Tauri Event Listeners
   onSyncProgress: (
-    cb: (payload: SyncProgressEvent) => void
+    handler: (payload: SyncProgressEvent) => void
   ): Promise<UnlistenFn> =>
-    listen<SyncProgressEvent>("sync-progress", (event) => cb(event.payload)),
+    listen<SyncProgressEvent>("sync-progress", (event) => {
+      handler(event.payload);
+    }),
 
-  onSyncLog: (cb: (payload: SyncLogEvent) => void): Promise<UnlistenFn> =>
-    listen<SyncLogEvent>("sync-log", (event) => cb(event.payload)),
+  onSyncLog: (
+    handler: (payload: SyncLogEvent) => void
+  ): Promise<UnlistenFn> =>
+    listen<SyncLogEvent>("sync-log", (event) => {
+      handler(event.payload);
+    }),
 };

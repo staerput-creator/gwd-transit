@@ -5,6 +5,18 @@ mod models;
 mod process;
 mod snapshot;
 
+#[tauri::command]
+fn check_rclone_installed() -> bool {
+    gdrive::check_rclone_installed_impl()
+}
+
+#[tauri::command]
+async fn install_rclone(app: tauri::AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || gdrive::install_rclone_impl(&app))
+        .await
+        .map_err(|e| format!("Ошибка потока установки rclone: {e}"))?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -17,6 +29,8 @@ pub fn run() {
             commands::delete_project,
             commands::detect_project_profile,
             commands::prepare_project_workspace,
+            check_rclone_installed,
+            install_rclone,
             commands::check_gdrive_connection,
             commands::connect_gdrive_oauth,
             commands::list_gdrive_dirs,

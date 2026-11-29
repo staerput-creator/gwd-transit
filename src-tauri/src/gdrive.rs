@@ -1,8 +1,10 @@
+use crate::config::get_config_dir;
 use crate::models::{DriveFolder, DriveStatus};
-use crate::process::{emit_log, new_command};
+use crate::process::{emit_log, is_rclone_available, new_command};
 use regex::Regex;
 use serde_json::Value;
-use std::io::{BufRead, BufReader};
+use std::fs::{self, File};
+use std::io::{self, BufRead, BufReader};
 use std::process::Stdio;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -10,6 +12,7 @@ use std::sync::{
 };
 use std::thread;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use zip::ZipArchive;
 
 fn oauth_url_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
@@ -28,14 +31,155 @@ fn format_gb(bytes: u64) -> String {
     }
 }
 
+pub fn check_rclone_installed_impl() -> bool {
+    is_rclone_available()
+}
+
+/// Downloads the official `rclone` archive for the current OS/arch and extracts the binary
+/// into `<config_dir>/gwd-transit/bin/rclone(.exe)`.
+pub fn install_rclone_impl(app: &AppHandle) -> Result<String, String> {
+    let bin_dir = get_config_dir()?.join("bin");
+    fs::create_dir_all(&bin_dir)
+        .map_err(|e| format!("Не удалось создать папку {}: {e}", bin_dir.display()))?;
+
+    let (url, target_bin_name) = match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("windows", "x86_64") => (
+            "https://downloads.rclone.org/rclone-current-windows-amd64.zip",
+            "rclone.exe",
+        ),
+        ("windows", "aarch64") => (
+            "https://downloads.rclone.org/rclone-current-windows-arm64.zip",
+            "rclone.exe",
+        ),
+        ("linux", "x86_64") => (
+            "https://downloads.rclone.org/rclone-current-linux-amd64.zip",
+            "rclone",
+        ),
+        ("linux", "aarch64") => (
+            "https://downloads.rclone.org/rclone-current-linux-arm64.zip",
+            "rclone",
+        ),
+        ("macos", "aarch64") => (
+            "https://downloads.rclone.org/rclone-current-osx-arm64.zip",
+            "rclone",
+        ),
+        ("macos", "x86_64") => (
+            "https://downloads.rclone.org/rclone-current-osx-amd64.zip",
+            "rclone",
+        ),
+        (os, arch) => {
+            return Err(format!(
+                "Автоустановка rclone не поддерживается для платформы {os}/{arch}"
+            ))
+        }
+    };
+
+    let zip_path = bin_dir.join("rclone-download.zip");
+    if zip_path.exists() {
+        let _ = fs::remove_file(&zip_path);
+    }
+
+    emit_log(app, "info", format!("Скачивание официального rclone ({url})..."));
+
+    let zip_str = zip_path.to_string_lossy().to_string();
+    let dl_out = new_command("curl")
+        .args(["-fSL", "--retry", "2", "-o", &zip_str, url])
+        .output()
+        .map_err(|e| format!("Не удалось запустить curl для загрузки rclone: {e}"))?;
+
+    if !dl_out.status.success() {
+        let _ = fs::remove_file(&zip_path);
+        let stderr = String::from_utf8_lossy(&dl_out.stderr);
+        return Err(format!(
+            "Ошибка скачивания rclone (проверьте интернет-соединение): {}",
+            stderr.trim()
+        ));
+    }
+
+    emit_log(app, "info", "Распаковка rclone...");
+
+    let file = File::open(&zip_path)
+        .map_err(|e| format!("Не удалось открыть скачанный архив rclone: {e}"))?;
+    let mut archive = ZipArchive::new(file)
+        .map_err(|e| format!("Повреждённый ZIP-архив rclone: {e}"))?;
+
+    let dest_bin = bin_dir.join(target_bin_name);
+    let mut extracted = false;
+
+    for i in 0..archive.len() {
+        let mut entry = archive
+            .by_index(i)
+            .map_err(|e| format!("Ошибка чтения записи в архиве: {e}"))?;
+        if entry.is_dir() {
+            continue;
+        }
+        let entry_name = entry.name().replace('\\', "/");
+        let file_only = entry_name.rsplit('/').next().unwrap_or("");
+        if file_only == target_bin_name {
+            let mut out_file = File::create(&dest_bin)
+                .map_err(|e| format!("Не удалось создать {}: {e}", dest_bin.display()))?;
+            io::copy(&mut entry, &mut out_file)
+                .map_err(|e| format!("Ошибка распаковки бинарника rclone: {e}"))?;
+            extracted = true;
+            break;
+        }
+    }
+
+    let _ = fs::remove_file(&zip_path);
+
+    if !extracted {
+        return Err("В скачанном архиве не найден исполняемый файл rclone".to_string());
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let perms = fs::Permissions::from_mode(0o755);
+        fs::set_permissions(&dest_bin, perms)
+            .map_err(|e| format!("Не удалось выдать права +x на rclone: {e}"))?;
+    }
+
+    let ver_out = new_command("rclone")
+        .arg("version")
+        .output()
+        .map_err(|e| format!("rclone распакован, но не запускается: {e}"))?;
+
+    if !ver_out.status.success() {
+        return Err("Проверка rclone version завершилась с ошибкой".to_string());
+    }
+
+    let ver_line = String::from_utf8_lossy(&ver_out.stdout)
+        .lines()
+        .next()
+        .unwrap_or("rclone установлен")
+        .trim()
+        .to_string();
+
+    emit_log(
+        app,
+        "success",
+        format!("Успешно установлен {} в {}", ver_line, dest_bin.display()),
+    );
+
+    Ok(ver_line)
+}
+
 /// Checks whether a Google Drive remote (`gdrive:` or any drive remote) is configured in `rclone`.
 pub fn check_gdrive_connection_impl() -> Result<DriveStatus, String> {
+    if !is_rclone_available() {
+        return Ok(DriveStatus {
+            connected: false,
+            remote_name: "gdrive".to_string(),
+            used_space: "—".to_string(),
+            total_space: "—".to_string(),
+            message: "rclone не установлен".to_string(),
+        });
+    }
+
     let output = new_command("rclone")
         .arg("listremotes")
         .output()
-        .map_err(|e| {
-            format!("rclone не найден в PATH (установите rclone для работы с Google Диском): {e}")
-        })?;
+        .map_err(|e| format!("Не удалось запустить rclone: {e}"))?;
 
     if !output.status.success() {
         return Ok(DriveStatus {
@@ -138,6 +282,10 @@ pub fn connect_gdrive_oauth_impl(
     app: &AppHandle,
     remote_name: &str,
 ) -> Result<DriveStatus, String> {
+    if !is_rclone_available() {
+        return Err("rclone не установлен. Нажмите «Установить rclone автоматически».".to_string());
+    }
+
     let clean_remote = remote_name.trim().trim_end_matches(':');
     let target_remote = if clean_remote.is_empty() {
         "gdrive"
@@ -156,15 +304,14 @@ pub fn connect_gdrive_oauth_impl(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
-    // Prevent rclone from spawning an external browser on Linux when we open our embedded WebviewWindow
     #[cfg(not(target_os = "windows"))]
     {
         cmd.env("BROWSER", "true");
     }
 
-    let mut child = cmd.spawn().map_err(|e| {
-        format!("Не удалось запустить rclone (убедитесь, что rclone установлен в PATH): {e}")
-    })?;
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("Не удалось запустить rclone: {e}"))?;
 
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
@@ -212,7 +359,6 @@ pub fn connect_gdrive_oauth_impl(
     let _ = out_handle.join();
     let _ = err_handle.join();
 
-    // Automatically close the embedded OAuth window
     if let Some(win) = app.get_webview_window("gdrive-auth") {
         let _ = win.close();
     }

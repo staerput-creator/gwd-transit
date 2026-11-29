@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   Check,
+  CheckCircle2,
   ChevronRight,
   Cloud,
+  Download,
   Folder,
   FolderPlus,
   HardDrive,
@@ -37,6 +39,9 @@ export const DriveExplorerModal: React.FC<DriveExplorerModalProps> = ({
   const [connecting, setConnecting] = useState(false);
   const [creating, setCreating] = useState(false);
   const [binding, setBinding] = useState(false);
+  const [rcloneReady, setRcloneReady] = useState<boolean | null>(null);
+  const [installingRclone, setInstallingRclone] = useState(false);
+  const [rcloneVersionInfo, setRcloneVersionInfo] = useState<string | null>(null);
   const [newFolderName, setNewFolderName] = useState("");
   const [showNewInput, setShowNewInput] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -66,8 +71,14 @@ export const DriveExplorerModal: React.FC<DriveExplorerModalProps> = ({
     setShowNewInput(false);
     setNewFolderName("");
     if (driveStatus?.connected) {
+      setRcloneReady(true);
       setRemoteName(driveStatus.remote_name || "gdrive");
       void loadFolders(driveStatus.remote_name || "gdrive", currentPath);
+    } else {
+      void api
+        .checkRcloneInstalled()
+        .then((installed) => setRcloneReady(installed))
+        .catch(() => setRcloneReady(false));
     }
   }, [open, driveStatus?.connected, driveStatus?.remote_name, currentPath, loadFolders]);
 
@@ -80,6 +91,21 @@ export const DriveExplorerModal: React.FC<DriveExplorerModalProps> = ({
   const currentRemoteBase = currentPath
     ? `${effectiveRemote}:${currentPath}`
     : `${effectiveRemote}:`;
+
+  const handleInstallRclone = async () => {
+    setInstallingRclone(true);
+    setError(null);
+    try {
+      const ver = await api.installRclone();
+      setRcloneVersionInfo(ver);
+      setRcloneReady(true);
+      await onRefreshDriveStatus();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setInstallingRclone(false);
+    }
+  };
 
   const handleConnectOAuth = async () => {
     setConnecting(true);
@@ -139,6 +165,8 @@ export const DriveExplorerModal: React.FC<DriveExplorerModalProps> = ({
     }
   };
 
+  const rcloneMissing = rcloneReady === false;
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
       <div className="dark-glass-strong flex h-[78vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl shadow-2xl">
@@ -175,48 +203,103 @@ export const DriveExplorerModal: React.FC<DriveExplorerModalProps> = ({
             <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#0A3222]/80 ring-1 ring-[#B89047]/40">
               <HardDrive className="h-6 w-6 text-[#B89047]" />
             </div>
-            <h4 className="font-serif text-2xl font-semibold text-zinc-100">
-              Подключение Google Диска
-            </h4>
-            <p className="mt-2 max-w-sm text-xs leading-relaxed text-zinc-400">
-              GWD Transit запустит <code className="font-mono text-zinc-300">rclone</code>{" "}
-              и откроет страницу входа Google прямо во встроенном окне приложения.
-              После подтверждения окно закроется автоматически.
-            </p>
 
-            {error && (
-              <div className="mt-4 w-full max-w-sm rounded-xl bg-red-950/50 px-3 py-2 text-xs text-red-300 ring-1 ring-red-500/30">
-                {error}
-              </div>
-            )}
+            {rcloneMissing ? (
+              <>
+                <span className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-[#B89047]/15 px-3 py-1 text-[10px] font-semibold uppercase tracking-widest text-[#D4AF6A] ring-1 ring-[#B89047]/30">
+                  Первичная настройка
+                </span>
+                <h4 className="font-serif text-2xl font-semibold text-zinc-100">
+                  Установите движок rclone
+                </h4>
+                <p className="mt-2 max-w-md text-xs leading-relaxed text-zinc-400">
+                  Для синхронизации с Google Диском требуется утилита{" "}
+                  <code className="font-mono text-zinc-300">rclone</code>. GWD Transit
+                  может скачать официальный релиз и установить его в локальную папку
+                  приложения автоматически.
+                </p>
 
-            <div className="mt-5 flex items-center gap-2">
-              <input
-                type="text"
-                value={remoteName}
-                onChange={(e) => setRemoteName(e.target.value)}
-                placeholder="gdrive"
-                className="h-10 w-36 rounded-xl bg-[#0D0D0D] px-3 font-mono text-xs text-zinc-100 ring-1 ring-white/[0.1] focus:outline-none focus:ring-[#B89047]/60"
-              />
-              <button
-                type="button"
-                onClick={() => void handleConnectOAuth()}
-                disabled={connecting}
-                className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0A3222] px-5 text-xs font-semibold text-emerald-50 ring-1 ring-emerald-400/25 shadow-lg shadow-[#0A3222]/40 transition hover:bg-[#0E442E] disabled:opacity-50"
-              >
-                {connecting ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin text-[#B89047]" />
-                    <span>Ожидание входа Google...</span>
-                  </>
-                ) : (
-                  <>
-                    <Cloud className="h-4 w-4 text-[#B89047]" />
-                    <span>Войти в Google Диск</span>
-                  </>
+                {error && (
+                  <div className="mt-4 w-full max-w-md rounded-xl bg-red-950/50 px-3.5 py-2.5 text-xs text-red-300 ring-1 ring-red-500/30">
+                    {error}
+                  </div>
                 )}
-              </button>
-            </div>
+
+                <div className="mt-5">
+                  <button
+                    type="button"
+                    onClick={() => void handleInstallRclone()}
+                    disabled={installingRclone}
+                    className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0A3222] px-5 text-xs font-semibold text-emerald-50 ring-1 ring-emerald-400/25 shadow-lg shadow-[#0A3222]/40 transition hover:bg-[#0E442E] disabled:opacity-50"
+                  >
+                    {installingRclone ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin text-[#B89047]" />
+                        <span>Скачивание и установка rclone...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Download className="h-4 w-4 text-[#B89047]" />
+                        <span>Установить rclone автоматически</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <h4 className="font-serif text-2xl font-semibold text-zinc-100">
+                  Подключение Google Диска
+                </h4>
+                <p className="mt-2 max-w-sm text-xs leading-relaxed text-zinc-400">
+                  GWD Transit запустит{" "}
+                  <code className="font-mono text-zinc-300">rclone</code> и откроет
+                  страницу входа Google прямо во встроенном окне приложения. После
+                  подтверждения окно закроется автоматически.
+                </p>
+
+                {rcloneVersionInfo && (
+                  <div className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#0A3222]/60 px-3 py-1.5 text-[11px] text-emerald-200 ring-1 ring-emerald-400/25">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-[#B89047]" />
+                    <span>Установлен {rcloneVersionInfo}</span>
+                  </div>
+                )}
+
+                {error && (
+                  <div className="mt-4 w-full max-w-sm rounded-xl bg-red-950/50 px-3 py-2 text-xs text-red-300 ring-1 ring-red-500/30">
+                    {error}
+                  </div>
+                )}
+
+                <div className="mt-5 flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={remoteName}
+                    onChange={(e) => setRemoteName(e.target.value)}
+                    placeholder="gdrive"
+                    className="h-10 w-36 rounded-xl bg-[#0D0D0D] px-3 font-mono text-xs text-zinc-100 ring-1 ring-white/[0.1] focus:outline-none focus:ring-[#B89047]/60"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleConnectOAuth()}
+                    disabled={connecting || rcloneReady === null}
+                    className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#0A3222] px-5 text-xs font-semibold text-emerald-50 ring-1 ring-emerald-400/25 shadow-lg shadow-[#0A3222]/40 transition hover:bg-[#0E442E] disabled:opacity-50"
+                  >
+                    {connecting ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin text-[#B89047]" />
+                        <span>Ожидание входа Google...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Cloud className="h-4 w-4 text-[#B89047]" />
+                        <span>Войти в Google Диск</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         ) : (
           <>

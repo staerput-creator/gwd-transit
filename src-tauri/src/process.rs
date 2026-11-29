@@ -2,7 +2,7 @@ use crate::models::{SyncLogEvent, SyncProgressEvent};
 use chrono::Local;
 use serde_json::Value;
 use std::io::{BufRead, BufReader};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
 use tauri::{AppHandle, Emitter};
@@ -13,9 +13,103 @@ use std::os::windows::process::CommandExt;
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
-/// Creates a cross-platform `Command` with `CREATE_NO_WINDOW` on Windows
-/// and automatic `.cmd` resolution for Node-based CLIs on Windows.
+/// Resolves `rclone` binary from app-managed `<config_dir>/gwd-transit/bin/`,
+/// common package manager paths (`winget`, `scoop`, `choco`, `~/.local/bin`), or system `PATH`.
+pub fn resolve_rclone_binary() -> PathBuf {
+    #[cfg(target_os = "windows")]
+    let bin_name = "rclone.exe";
+    #[cfg(not(target_os = "windows"))]
+    let bin_name = "rclone";
+
+    // 1. App-managed binary directory
+    if let Some(cfg) = dirs::config_dir() {
+        let local_bin = cfg.join("gwd-transit").join("bin").join(bin_name);
+        if local_bin.is_file() {
+            return local_bin;
+        }
+    }
+
+    // 2. Common Windows install locations
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(local_app) = dirs::data_local_dir() {
+            let winget_link = local_app
+                .join("Microsoft")
+                .join("WinGet")
+                .join("Links")
+                .join("rclone.exe");
+            if winget_link.is_file() {
+                return winget_link;
+            }
+        }
+        if let Some(home) = dirs::home_dir() {
+            let scoop_shim = home.join("scoop").join("shims").join("rclone.exe");
+            if scoop_shim.is_file() {
+                return scoop_shim;
+            }
+        }
+        for candidate in [
+            r"C:\ProgramData\chocolatey\bin\rclone.exe",
+            r"C:\rclone\rclone.exe",
+        ] {
+            let p = PathBuf::from(candidate);
+            if p.is_file() {
+                return p;
+            }
+        }
+    }
+
+    // 3. Common Linux / macOS install locations
+    #[cfg(not(target_os = "windows"))]
+    {
+        if let Some(home) = dirs::home_dir() {
+            let user_bin = home.join(".local").join("bin").join("rclone");
+            if user_bin.is_file() {
+                return user_bin;
+            }
+        }
+        for candidate in ["/usr/local/bin/rclone", "/usr/bin/rclone"] {
+            let p = PathBuf::from(candidate);
+            if p.is_file() {
+                return p;
+            }
+        }
+    }
+
+    // 4. Fallback to system PATH
+    PathBuf::from(bin_name)
+}
+
+/// Checks whether `rclone` can be executed on this machine.
+pub fn is_rclone_available() -> bool {
+    let bin = resolve_rclone_binary();
+    if bin.is_file() {
+        return true;
+    }
+    new_command("rclone")
+        .arg("version")
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+/// Creates a cross-platform `Command` with `CREATE_NO_WINDOW` on Windows,
+/// automatic `rclone` binary discovery, and `.cmd` resolution for Node-based CLIs on Windows.
 pub fn new_command(program: &str) -> Command {
+    if program == "rclone" {
+        let rclone_bin = resolve_rclone_binary();
+        #[cfg(target_os = "windows")]
+        {
+            let mut cmd = Command::new(rclone_bin);
+            cmd.creation_flags(CREATE_NO_WINDOW);
+            return cmd;
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            return Command::new(rclone_bin);
+        }
+    }
+
     #[cfg(target_os = "windows")]
     {
         let resolved = match program {
@@ -114,7 +208,7 @@ pub fn run_rclone_with_progress(
     }
 
     let mut child = cmd.spawn().map_err(|e| {
-        format!("Не удалось запустить rclone (проверьте, что rclone установлен в PATH): {e}")
+        format!("Не удалось запустить rclone (установите rclone через окно Google Диска): {e}")
     })?;
 
     let stdout = child.stdout.take();
