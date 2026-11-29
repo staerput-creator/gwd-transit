@@ -1,0 +1,37 @@
+[package]
+name = "gwd-transit"
+version = "2.0.0"
+description = "GWD Transit — AI Context & Sync Bridge"
+authors = ["GWD"]
+edition = "2021"
+
+[lib]
+name = "gwd_transit_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "gwd-transit"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2.2", features = [] }
+
+[dependencies]
+tauri = { version = "2.2", features = [] }
+tauri-plugin-shell = "2.2"
+tauri-plugin-dialog = "2.2"
+tauri-plugin-opener = "2.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dirs = "5"
+walkdir = "2"
+regex = "1"
+chrono = "0.4"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
